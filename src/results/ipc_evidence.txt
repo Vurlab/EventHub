@@ -1,0 +1,22 @@
+# ls -l /proc/2098/fd   (Archive)
+0 -> pipe:[3556]
+1 -> pipe:[3557]
+2 -> /dev/null
+3 -> /home/claude/eh/ev/events.csv
+# ls -l /proc/2096/fd   (Broker)
+0 -> /dev/null
+1 -> /home/claude/eh/ev/srv.out
+2 -> /dev/null
+3 -> /home/claude/eh/ev/journal.csv
+4 -> socket:[3558]
+5 -> pipe:[3556]
+6 -> pipe:[3557]
+7 -> socket:[3572]
+8 -> socket:[3575]
+9 -> socket:[3576]
+# ps -o pid,ppid,comm
+ 2096  2095 server
+ 2098  2096 archive
+ 2111  2106 client
+ 2113  2107 client
+ 2115  2108 client

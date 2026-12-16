@@ -1,0 +1,97 @@
+== T1. IPC: A, B, C підключені одночасно, PROBE через сервер і Archive
+  [OK]   PROBE від A  (RES;2;OK;tok_A1)
+  [OK]   PROBE від B  (RES;2;OK;tok_B1)
+  [OK]   PROBE від C  (RES;2;OK;tok_C1)
+  PID  PPID ELAPSED   RSS COMMAND
+ 1560  1559       0  4216 /home/claude/eh/server --port 51001 --archive /home/claude/eh/archive --out events.csv --journal journal.csv
+ 1561  1560       0  3664 /home/claude/eh/archive --out events.csv
+ 1562  1559       0  3884 /home/claude/eh/client --port 51001 --id A
+ 1566  1559       0  3876 /home/claude/eh/client --port 51001 --id B
+ 1570  1559       0  3892 /home/claude/eh/client --port 51001 --id C
+
+  [OK]   5 різних PID одночасно  ({'broker': 1560, 'archive': 1561, 'A': 1562, 'B': 1566, 'C': 1570})
+  [OK]   DIAG збігається з PID сервера й Archive
+== T2. Контрольний сценарій варіанта 1
+    A: SUB TEMP  ->  RES;2;OK;SUBSCRIBED
+    B: SUB BUILD  ->  RES;2;OK;SUBSCRIBED
+    C: PUB E1 TEMP 21  ->  RES;2;OK;ACCEPTED
+    C: PUB E2 BUILD OK  ->  RES;3;OK;ACCEPTED
+    C: PUB E3 TEMP 23  ->  RES;4;OK;ACCEPTED
+  [OK]   A отримав E1,E3 без POLL  (['EVT;EVENT;E1;TEMP;21', 'EVT;EVENT;E3;TEMP;23'])
+  [OK]   B отримав E2  (['EVT;EVENT;E2;BUILD;OK'])
+    A: UNSUB TEMP  ->  RES;3;OK;UNSUBSCRIBED
+    C: PUB E4 TEMP 25  ->  RES;5;OK;ACCEPTED
+  [OK]   A не отримав E4  (['EVT;EVENT;E1;TEMP;21', 'EVT;EVENT;E3;TEMP;23'])
+    C: PUB E2 BUILD OK  ->  RES;6;ERR;DUPLICATE
+  [OK]   повтор E2 -> ERR DUPLICATE  (RES;6;ERR;DUPLICATE)
+    C: STATS  ->  RES;7;OK;BUILD=1,TEMP=3;B:BUILD
+  [OK]   STATS TEMP=3, BUILD=1  (RES;7;OK;BUILD=1,TEMP=3;B:BUILD)
+  [OK]   events.csv: E1,E2,E3,E4 по одному разу  (['E1', 'E2', 'E3', 'E4'])
+  [OK]   журнал доставки: A-E1,A-E3,B-E2  ([('A', 'EVT:E1'), ('B', 'EVT:E2'), ('A', 'EVT:E3')])
+== T3. Конкурентність: A і B публікують одночасно, C запитує стан
+  [OK]   гонка за один ID: рівно один OK, інший DUPLICATE  (['RES;12;OK;ACCEPTED', 'RES;12;ERR;DUPLICATE'])
+  [OK]   усі 20 публікацій прийняті
+  [OK]   усі PROBE від C успішні під час гонки
+  [OK]   STATS узгоджений: TEMP=11, BUILD=10  (RES;20;OK;BUILD=10,TEMP=11;C:BUILD,C:TEMP)
+  [OK]   C отримав усі 21 подію  (21)
+  [OK]   порядок подій кожного видавця збережено
+  [OK]   events.csv: 21 унікальний запис  (21/21)
+== T4. Валідація
+  [OK]   FOO bar -> ERR;UNKNOWN_OP  (RES;2;ERR;UNKNOWN_OP)
+  [OK]   SUB HUMIDITY -> ERR;BAD_REQUEST  (RES;3;ERR;BAD_REQUEST)
+  [OK]   PUB E1 TEMP -> ERR;BAD_REQUEST  (RES;4;ERR;BAD_REQUEST)
+  [OK]   PUB E1 TEMP 20 -> OK;ACCEPTED  (RES;5;OK;ACCEPTED)
+  [OK]   PUB E1 TEMP 99 -> ERR;DUPLICATE  (RES;2;ERR;DUPLICATE)
+  [OK]   UNSUB BUILD -> ERR;NOT_FOUND  (RES;6;ERR;NOT_FOUND)
+  [OK]   SUB TEMP -> OK;SUBSCRIBED  (RES;7;OK;SUBSCRIBED)
+  [OK]   SUB TEMP -> OK;ALREADY  (RES;8;OK;ALREADY)
+  [OK]   повторний ID A відхилено (DUPLICATE)  (<< RES;1;ERR;DUPLICATE)
+  [OK]   сміттєвий кадр -> BAD_REQUEST  (RES;0;ERR;BAD_REQUEST)
+  [OK]   надмірний кадр -> BAD_REQUEST і розрив  (RES;1;OK;1606
+RES;0;ERR;BAD_REQUEST
+<EOF>)
+  [OK]   фрагментований кадр зібрано правильно  (RES;1;OK;1606
+RES;2;OK;zz)
+  [OK]   запит до HELLO -> BAD_STATE  (RES;1;ERR;BAD_STATE)
+  [OK]   PROBE alive -> OK;alive  (RES;2;OK;alive)
+  [OK]   STATS -> OK;BUILD=0,TEMP=1;A:TEMP  (RES;9;OK;BUILD=0,TEMP=1;A:TEMP)
+== T5. Розрив: клієнт B закрито без QUIT
+   до розриву: RES;3;OK;BUILD=0,TEMP=0;A:TEMP,B:TEMP
+  [OK]   B зник зі списку підписок  (RES;4;OK;BUILD=0,TEMP=0;A:TEMP)
+  [OK]   журнал: DISCONNECT B (EOF)  ([{'time': '21:50:27.644', 'pid': '1627', 'role': 'broker', 'client_id': 'B', 'request_or_event': '-', 'operation': 'DISCONNECT', 'result': 'EOF'}])
+  [OK]   C публікує, сервер працює  (RES;2;OK;ACCEPTED)
+  [OK]   A отримав подію  (['EVT;EVENT;E1;TEMP;5'])
+  [OK]   ID B знову вільний (HELLO OK)  (['RES;1;OK;1627'])
+  [OK]   після повторного входу підписки B не відновлено  (RES;2;OK;BUILD=0,TEMP=1;A:TEMP)
+== T6. Помічник: Archive завершено (SIGKILL)
+  [OK]   до відмови PROBE працює
+  [OK]   PROBE -> ERR HELPER_ERROR без зависання  (RES;2;ERR;HELPER_ERROR, 0.3 мс)
+  [OK]   PUB -> ERR HELPER_ERROR, подія не розіслана  (RES;3;ERR;HELPER_ERROR, 0.1 мс)
+  [OK]   B не отримав події
+  [OK]   безпечні операції працюють (STATS)  (RES;4;OK;BUILD=0,TEMP=0;B:TEMP)
+  [OK]   безпечні операції працюють (SUB)  (RES;5;OK;SUBSCRIBED)
+  [OK]   сервер працює
+   журнал: [('HELPER', 'WRITE', 'FAIL'), ('-', 'HELPER_EXIT', 'signal=9')]
+== T8 (додатково). Повільний одержувач: клієнт підписався і перестав читати
+  [OK]   B відключено як повільного (журнал SLOW_DISCONNECT)  (1)
+  [OK]   видавець A не завис, усі PUB OK  (200 запитів)
+  [OK]   B вилучено зі стану  (RES;203;OK;BUILD=0,TEMP=200;A:BUILD)
+  [OK]   DISCONNECT B у журналі  ([{'time': '21:50:30.536', 'pid': '1659', 'role': 'broker', 'client_id': 'B', 'request_or_event': '-', 'operation': 'DISCONNECT', 'result': 'EOF'}])
+== T7. Навантаження: 1, 5, 10 клієнтів x 50 PROBE
+   N=1 run1: {'S': 50, 'E': 0, 'T': 0.00056246, 'rtt': 0.01114, 'tput': 88895.21032606764, 'cpu_ms': 0.289, 'rss_kb': 4192}
+   N=1 run2: {'S': 50, 'E': 0, 'T': 0.001320086, 'rtt': 0.02626, 'tput': 37876.320179139846, 'cpu_ms': 0.441, 'rss_kb': 4168}
+   N=1 run3: {'S': 50, 'E': 0, 'T': 0.000588442, 'rtt': 0.011659999999999998, 'tput': 84970.14149227961, 'cpu_ms': 0.335, 'rss_kb': 4124}
+   N=1 run4: {'S': 50, 'E': 0, 'T': 0.000609126, 'rtt': 0.01208, 'tput': 82084.82317287392, 'cpu_ms': 0.289, 'rss_kb': 4208}
+   N=1 run5: {'S': 50, 'E': 0, 'T': 0.000562296, 'rtt': 0.01114, 'tput': 88921.13762146627, 'cpu_ms': 0.265, 'rss_kb': 4200}
+   N=5 run1: {'S': 250, 'E': 0, 'T': 0.003051584, 'rtt': 0.03382, 'tput': 81924.6660095216, 'cpu_ms': 1.399, 'rss_kb': 4248}
+   N=5 run2: {'S': 250, 'E': 0, 'T': 0.003306538, 'rtt': 0.041572, 'tput': 75607.78070598312, 'cpu_ms': 1.516, 'rss_kb': 4288}
+   N=5 run3: {'S': 250, 'E': 0, 'T': 0.003365363, 'rtt': 0.056644, 'tput': 74286.19141530943, 'cpu_ms': 1.495, 'rss_kb': 4272}
+   N=5 run4: {'S': 250, 'E': 0, 'T': 0.00333018, 'rtt': 0.04504, 'tput': 75071.01718225442, 'cpu_ms': 1.48, 'rss_kb': 4288}
+   N=5 run5: {'S': 250, 'E': 0, 'T': 0.003161331, 'rtt': 0.044084000000000005, 'tput': 79080.61509535066, 'cpu_ms': 1.454, 'rss_kb': 4272}
+   N=10 run1: {'S': 500, 'E': 0, 'T': 0.006604098, 'rtt': 0.08854800000000002, 'tput': 75710.56637863339, 'cpu_ms': 3.043, 'rss_kb': 4384}
+   N=10 run2: {'S': 500, 'E': 0, 'T': 0.007112243, 'rtt': 0.11223000000000001, 'tput': 70301.31000867096, 'cpu_ms': 3.099, 'rss_kb': 4380}
+   N=10 run3: {'S': 500, 'E': 0, 'T': 0.007226347, 'rtt': 0.10156799999999999, 'tput': 69191.2525097397, 'cpu_ms': 3.337, 'rss_kb': 4348}
+   N=10 run4: {'S': 500, 'E': 0, 'T': 0.007665208, 'rtt': 0.116348, 'tput': 65229.80198319472, 'cpu_ms': 3.293, 'rss_kb': 4352}
+   N=10 run5: {'S': 500, 'E': 0, 'T': 0.007127158, 'rtt': 0.10420800000000001, 'tput': 70154.19049219899, 'cpu_ms': 3.32, 'rss_kb': 4380}
+
+ПІДСУМОК: {'T1': True, 'T2': True, 'T3': True, 'T4': True, 'T5': True, 'T6': True, 'T8': True, 'T7': True}
